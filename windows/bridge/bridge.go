@@ -35,6 +35,7 @@ type config struct {
 type bridge struct {
 	endpoint    string
 	clients     []*http.Client
+	failover    *dohFailover
 	ordinaryDNS []string
 	domains     map[string]struct{}
 	slots       chan struct{}
@@ -42,7 +43,7 @@ type bridge struct {
 
 func validURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u == nil || u.Scheme != "https" || u.Hostname() != "dns.privetdns.ru" || u.Port() != "" || u.User != nil || u.Fragment != "" || strings.ContainsAny(raw, " \t\r\n") {
+	if err != nil || u == nil || u.Scheme != "https" || !approvedDoHHost(u.Hostname(), u.Port()) || u.User != nil || u.Fragment != "" || strings.ContainsAny(raw, " \t\r\n") {
 		return nil, errors.New("invalid PrivetDNS HTTPS URL")
 	}
 	if !personalPath.MatchString(u.EscapedPath()) || u.RawQuery != "" {
@@ -111,14 +112,20 @@ func loadDomains(path string) (map[string]struct{}, error) {
 }
 
 func dohClient(ip, hostname string) *http.Client {
+	return dohClientAt(ip, hostname, "443")
+}
+
+func dohClientAt(ip, hostname, port string) *http.Client {
 	dialer := &net.Dialer{Timeout: 4 * time.Second}
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: hostname},
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip, "443"))
+			return dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
 		},
-		MaxIdleConnsPerHost: 16,
-		IdleConnTimeout:     30 * time.Second,
+		TLSHandshakeTimeout:   3 * time.Second,
+		ResponseHeaderTimeout: 4 * time.Second,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       30 * time.Second,
 	}
 	return &http.Client{Transport: transport, Timeout: 7 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -147,11 +154,7 @@ func newBridge(cfg config) (*bridge, error) {
 	if err != nil {
 		return nil, err
 	}
-	clients := make([]*http.Client, 0, len(bootstrap))
-	for _, ip := range bootstrap {
-		clients = append(clients, dohClient(ip, u.Hostname()))
-	}
-	return &bridge{endpoint: u.String(), clients: clients, ordinaryDNS: ordinary,
+	return &bridge{endpoint: u.String(), failover: newDoHFailover(u, bootstrap), ordinaryDNS: ordinary,
 		domains: domains, slots: make(chan struct{}, 64)}, nil
 }
 
@@ -225,6 +228,9 @@ func truncatedReply(query, answer []byte) []byte {
 }
 
 func (b *bridge) doh(query []byte) ([]byte, error) {
+	if b.failover != nil {
+		return b.failover.query(b, query)
+	}
 	var last error
 	for _, client := range b.clients {
 		answer, err := b.dohWithClient(query, client)
@@ -237,6 +243,10 @@ func (b *bridge) doh(query []byte) ([]byte, error) {
 }
 
 func (b *bridge) dohWithClient(query []byte, client *http.Client) ([]byte, error) {
+	return b.dohAt(context.Background(), query, client, b.endpoint)
+}
+
+func (b *bridge) dohAt(parent context.Context, query []byte, client *http.Client, endpoint string) ([]byte, error) {
 	if len(query) > maxDNS || len(query) < 17 || query[2]&0x80 != 0 {
 		return nil, errors.New("invalid DNS query")
 	}
@@ -244,9 +254,9 @@ func (b *bridge) dohWithClient(query []byte, client *http.Client) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.endpoint, bytes.NewReader(query))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(query))
 	if err != nil {
 		return nil, err
 	}
@@ -257,6 +267,9 @@ func (b *bridge) dohWithClient(query []byte, client *http.Client) ([]byte, error
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, errDoHUnauthorized
+	}
 	if resp.StatusCode != http.StatusOK || !strings.EqualFold(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0]), "application/dns-message") {
 		return nil, errors.New("invalid DoH response")
 	}

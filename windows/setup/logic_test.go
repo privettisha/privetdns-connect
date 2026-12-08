@@ -9,7 +9,17 @@ func TestValidatePersonalURL(t *testing.T) {
 	if got, err := validatePersonalURL(good); err != nil || got != good {
 		t.Fatalf("valid URL rejected: %q %v", got, err)
 	}
+	for _, value := range []string{
+		"https://privetdns.ru/dns-query/device/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno",
+		"https://reserve.dot.privetdns.ru:8443/dns-query/device/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno",
+	} {
+		if got, err := validatePersonalURL(value); err != nil || got != value {
+			t.Fatalf("valid reserve rejected: %q %v", got, err)
+		}
+	}
 	bad := []string{
+		"https://reserve.dot.privetdns.ru:443/dns-query/device/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno",
+		"https://reserve.dot.privetdns.ru/dns-query/device/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno",
 		"http://dns.privetdns.ru/dns-query/device/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno",
 		"https://evil.example/dns-query/device/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno",
 		good + "?x=1", good + " ", "https://dns.privetdns.ru/dns-query/device/short",

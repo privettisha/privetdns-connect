@@ -104,7 +104,12 @@ func validatePersonalURL(raw string) (string, error) {
 		return "", errors.New("в ссылке есть пробелы или лишние символы")
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u == nil || u.Scheme != "https" || u.Hostname() != "dns.privetdns.ru" || u.Port() != "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" {
+	if err != nil || u == nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.RawQuery != "" {
+		return "", errors.New("вставьте персональную DoH-ссылку из личного кабинета")
+	}
+	approved := ((u.Hostname() == "dns.privetdns.ru" || u.Hostname() == "privetdns.ru") && u.Port() == "") ||
+		(u.Hostname() == "reserve.dot.privetdns.ru" && u.Port() == "8443")
+	if !approved {
 		return "", errors.New("вставьте персональную DoH-ссылку из личного кабинета")
 	}
 	if !personalDoHPath.MatchString(u.EscapedPath()) {

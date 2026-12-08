@@ -543,3 +543,5 @@ cod-assets.cdn.callofduty.com
 gemini.app.google
 alkalimakersuiteapplets.pa.clients6.google.com
 cloudconsole-pa.clients6.google.com
+google.com
+www.google.com

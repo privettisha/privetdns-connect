@@ -32,7 +32,7 @@ var domainsPayload []byte
 const (
 	taskName            = "PrivetDNS-Windows-Bridge"
 	installDirName      = "PrivetDNS-Windows-Bridge"
-	setupVersion        = "3.1.2"
+	setupVersion        = "3.1.4"
 	stateName           = "state.json"
 	configName          = "config.json"
 	runtimeName         = "privetdns-bridge.exe"

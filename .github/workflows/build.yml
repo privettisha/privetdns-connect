@@ -26,5 +26,5 @@ jobs:
         with:
           name: privetdns-connect
           path: |
-            dist/PrivetDNS-Connect-Windows-x64.exe
+            dist/PrivetDNS-Setup-Windows-*.exe
             dist/PrivetDNS-Connect-Arch-x64.zip

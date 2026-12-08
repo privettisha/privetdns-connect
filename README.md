@@ -4,18 +4,22 @@
 
 ## Скачать
 
-Откройте [релиз v0.1.0](https://github.com/privettisha/privetdns-connect/releases/tag/v0.1.0) и скачайте файл для своей системы:
+**Windows 10/11 — версия 3.1.4:** [открыть релиз](https://github.com/privettisha/privetdns-connect/releases/tag/v3.1.4).
 
-- **Windows 10/11:** `PrivetDNS-Connect-Windows-x64.exe`
-- **Arch Linux:** `PrivetDNS-Connect-Arch-x64.zip`
+- Обычный ПК: `PrivetDNS-Setup-Windows-x64.exe`.
+- ПК на ARM: `PrivetDNS-Setup-Windows-ARM64.exe`.
+- Arch Linux: `PrivetDNS-Connect-Arch-x64.zip` из [релиза v0.1.0](https://github.com/privettisha/privetdns-connect/releases/tag/v0.1.0).
 
 ## Windows 10/11
 
-1. Запустите EXE-файл и разрешите установку.
-2. Создайте Windows-устройство в [личном кабинете](https://privetdns.ru/cabinet).
-3. Скопируйте личную DoH-ссылку, вставьте её в приложение и нажмите «Подключить».
+1. Запустите установщик. Если PrivetDNS уже установлен, сначала нажмите «Удалить PrivetDNS».
+2. Создайте Windows-устройство в [личном кабинете](https://privetdns.ru/cabinet) или откройте существующее.
+3. Вставьте персональную DoH-ссылку и нажмите «Установить».
+4. Если в браузере вручную указан другой DoH, переключите браузер на системный DNS.
 
-Для отключения снова запустите приложение и нажмите «Отключить и восстановить DNS». Python и PowerShell не нужны.
+Версия 3.1.4 автоматически выбирает доступный вход: основной DoH, адрес сайта или резерв на порту 8443. Рабочий вход запоминается; выбранный в кабинете выходной узел сохраняется.
+
+Для удаления снова откройте установщик и нажмите «Удалить PrivetDNS». Он восстановит прежние настройки DNS. Python и PowerShell не нужны.
 
 ## Arch Linux
 
