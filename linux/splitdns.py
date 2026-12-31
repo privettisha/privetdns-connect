@@ -19,7 +19,7 @@ import stat
 import struct
 import threading
 
-MAX_WIRE = 4096
+MAX_WIRE = 65535
 MAX_CLIENT_WIRE = 4096
 SNI_PATTERN = re.compile(r"[a-z2-7]{32}\.dot\.privetdns\.ru\Z")
 LABEL_PATTERN = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\Z")
@@ -62,7 +62,11 @@ def load_domains(path):
 
 def matches(name, domains):
     name = domain_name(name)
-    return any(name == suffix or name.endswith("." + suffix) for suffix in domains)
+    while name:
+        if name in domains:
+            return True
+        name = name.partition(".")[2]
+    return False
 
 
 def ipv4_address(text):
@@ -126,7 +130,7 @@ def load_config(path):
 
 def question(message):
     """Accept exactly one ordinary question and optionally one EDNS(0) OPT RR."""
-    if len(message) < 17 or len(message) > MAX_WIRE:
+    if len(message) < 17 or len(message) > MAX_CLIENT_WIRE:
         raise DNSFormatError("invalid DNS length")
     ident, flags, qd, an, ns, ar = struct.unpack_from("!6H", message)
     if flags & 0xFA40 or qd != 1 or an or ns or ar > 1:
@@ -159,7 +163,7 @@ def question(message):
         if offset + 11 > len(message) or message[offset] != 0:
             raise DNSFormatError("invalid EDNS record")
         rrtype, udp_size, ttl, rdlen = struct.unpack_from("!HHIH", message, offset + 1)
-        if rrtype != 41 or ttl >> 16 & 255 or udp_size < 512 or rdlen > MAX_WIRE:
+        if rrtype != 41 or ttl >> 16 & 255 or udp_size < 512 or rdlen > MAX_CLIENT_WIRE:
             raise DNSFormatError("unsupported EDNS record")
         offset += 11 + rdlen
     if offset != len(message):
@@ -217,7 +221,7 @@ class Resolver:
         self.timeout = timeout
         self.context = ssl.create_default_context(cafile=ca_file)
 
-    def dot(self, query):
+    def dot(self, query, qend):
         last = None
         for address in self.dot_ips:
             try:
@@ -228,7 +232,10 @@ class Resolver:
                         length = struct.unpack("!H", exact(tls, 2))[0]
                         if not 12 <= length <= MAX_WIRE:
                             raise DNSFormatError("invalid DoT reply size")
-                        return exact(tls, length)
+                        reply = check_reply(query, exact(tls, length), qend)
+                        if reply[3] & 15 == 2 or reply[2] & 2:
+                            raise DNSFormatError("temporary DoT resolver failure")
+                        return reply
             except (OSError, DNSFormatError, ssl.SSLError) as error:
                 last = error
         raise OSError("all authenticated DoT upstreams unavailable") from last
@@ -237,7 +244,7 @@ class Resolver:
         for address in self.dhcp_dns:
             try:
                 if tcp:
-                    return self.direct_tcp(query, address)
+                    return check_reply(query, self.direct_tcp(query, address), qend)
                 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                     sock.settimeout(self.timeout)
                     sock.sendto(query, (address, self.dns_port))
@@ -246,7 +253,7 @@ class Resolver:
                         raise DNSFormatError("unexpected upstream")
                     check_reply(query, reply, qend)
                     if reply[2] & 2:  # UDP truncation: TCP to the SAME ordinary upstream.
-                        return self.direct_tcp(query, address)
+                        return check_reply(query, self.direct_tcp(query, address), qend)
                     return reply
             except (OSError, DNSFormatError):
                 continue
@@ -268,11 +275,10 @@ class Resolver:
             return error_reply(query, 1)  # FORMERR; never send invalid requests upstream.
         try:
             if matches(name, self.domains):
-                reply = self.dot(query)  # DoT failure is terminal: no DHCP fallback.
+                reply = self.dot(query, qend)  # DoT failure is terminal: no DHCP fallback.
             else:
                 reply = self.ordinary(query, qend, tcp)
-            check_reply(query, reply, qend)
-            if not tcp and len(reply) > (min(struct.unpack_from("!H", query, qend + 3)[0], MAX_WIRE)
+            if not tcp and len(reply) > (min(struct.unpack_from("!H", query, qend + 3)[0], MAX_CLIENT_WIRE)
                                          if struct.unpack_from("!H", query, 10)[0] else 512):
                 # Preserve ID/question and signal truncation; never emit oversized
                 # UDP replies to clients without matching EDNS receive capacity.

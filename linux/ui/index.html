@@ -3,39 +3,119 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101820">
+  <meta name="theme-color" content="#f3f7ff">
+  <meta name="referrer" content="no-referrer">
   <title>PrivetDNS Connect</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
-<body>
-  <main class="shell">
-    <header class="topbar">
-      <div class="brand"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 36 36" fill="none"><path d="M18 4v28M4 18h28M8 8l20 20M28 8 8 28" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><circle cx="18" cy="18" r="5" fill="currentColor"/></svg></span><span>privet<b>dns</b><small>connect</small></span></div>
-      <span class="platform">LINUX · ARCH</span>
-    </header>
-
-    <section class="hero">
-      <div class="hero-content">
-        <div class="eyebrow"><span class="eyebrow-dot"></span> Персональное подключение</div>
-        <h1>Нужные домены.<br><span>Ваше подключение.</span></h1>
-        <p>Вставьте личное имя DoT из карточки Linux-устройства. Выбранные сервисы будут работать через PrivetDNS, остальные сайты продолжат использовать DNS вашей сети.</p>
+<body data-state="checking">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.2-7 10-7 10 7 10 7-3.2 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-hide" viewBox="0 0 24 24"><path d="M2 3 22 21M9.8 5.2Q17 4 22 12q-1 2-3 4m-3 2q-8 4-14-6 1-3 4-5m3 3a3 3 0 0 0 4 4"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M8 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3"/><rect x="8" y="3" width="8" height="4" rx="1.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M6.5 5.5a9 9 0 1 0 11 0"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5q-8 9.5 0 19 8-9.5 0-19Z"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 5v5h-5m4-1a8 8 0 1 0 .4 6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="m5 19 14-14M7 5h12v12"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="16" cy="8" r="5.6"/><path d="m12 12-9 9m2-2 2 2m.9-4.9 2 2M17 7h.01"/></symbol>
+  </svg>
+  <main>
+    <header>
+      <div class="brand"><img src="/mark.svg" width="37" height="37" alt=""><span>Privet<span>DNS</span></span> Connect</div>
+      <div class="platform">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1c-.9 2.2-1.6 3.8-2.6 5.8.7.7 1.7 1.5 3 2-1.4-.2-2.7-.7-3.5-1.2C6.8 11.6 4.5 16 1.2 22c3.1-1.8 5.6-2.8 7.9-3.3-.1-.4-.2-.9-.2-1.5 0-2.5 1.4-4.7 3.1-4.7s3.1 2.2 3.1 4.7c0 .6-.1 1.1-.2 1.5 2.3.5 4.9 1.6 7.9 3.3l-2.3-4.1c-1-.8-2-1.4-3.3-1.8.9.1 1.8.3 2.6.7C16 9.7 13.9 5.6 12 1Z"/></svg>Arch Linux
       </div>
-      <div class="diagram" aria-hidden="true"><div class="diagram-device"><svg viewBox="0 0 48 48" fill="none"><rect x="11" y="5" width="26" height="38" rx="6" stroke="currentColor" stroke-width="2"/><path d="M20 36h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><div class="diagram-line"><span></span></div><div class="diagram-core">✳</div><div class="diagram-copy"><strong>Smart DNS</strong><small>Только выбранные домены</small></div></div>
+    </header>
+    <section class="panel" aria-labelledby="status">
+      <div class="hero">
+        <div class="summary">
+          <div class="service"><span class="dot"></span>Smart DNS</div>
+          <h1 id="status" role="status">Проверяем…</h1>
+          <p id="description">Получаем состояние службы на этом компьютере.</p>
+        </div>
+        <div class="diagram" aria-hidden="true">
+          <svg viewBox="0 0 354 220" fill="none">
+            <defs>
+              <pattern id="grid" width="24" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a5bfe9"/><circle cx="14" cy="9" r="1" fill="#a5bfe9"/></pattern>
+              <linearGradient id="top" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e4edff"/></linearGradient>
+              <linearGradient id="base"><stop stop-color="#aac6fa"/><stop offset=".48" stop-color="#d2e3ff"/><stop offset=".54" stop-color="#92b2ea"/><stop offset="1" stop-color="#678ecf"/></linearGradient>
+              <linearGradient id="blue"><stop stop-color="#467ffc"/><stop offset=".49" stop-color="#4076f5"/><stop offset=".51" stop-color="#244ebb"/><stop offset="1" stop-color="#143792"/></linearGradient>
+              <linearGradient id="blueTop" x1=".2" y1=".1" x2=".8" y2=".9"><stop stop-color="#7babff"/><stop offset="1" stop-color="#2356d9"/></linearGradient>
+              <filter id="shade" x="-60%" y="-70%" width="220%" height="260%"><feGaussianBlur stdDeviation="7"/></filter>
+              <path id="face" d="M-59 -6 -11 -33Q0 -39 11 -33L59 -6Q70 0 59 6L11 33Q0 39 -11 33L-59 6Q-70 0 -59 -6Z"/>
+              <path id="side" d="M-64.5 0V15Q-64.5 18 -59 21L-11 48Q0 54 11 48L59 21Q64.5 18 64.5 15V0Z"/>
+              <g id="unit"><use href="#side" fill="url(#base)"/><use href="#face" fill="url(#top)" stroke="white" stroke-width="1.5"/></g>
+              <g id="activeUnit"><use href="#side" fill="url(#blue)"/><use href="#face" fill="url(#blueTop)" stroke="#97bcff" stroke-width="1.5"/></g>
+              <path id="pathA" d="m-4 213 54-31q9-5 18 0l17 10q8 5 17 0l42-24"/>
+              <path id="pathB" d="m159 104 56-32q9-5 0-10l-18-10q-8-5 0-10l36-20q9-5 18 0l44 25"/>
+              <path id="pathC" d="m201 148 45 26q9 5 18 0l34-19q9-5 18 0l45 25"/>
+            </defs>
+            <path fill="url(#grid)" d="M0 0h354v220H0z" opacity=".58"/>
+            <g stroke-width="2.5" stroke-linecap="round">
+              <use href="#pathC" stroke="#90acd9"/><use href="#pathB" stroke="#5487ed"/><use href="#pathA" stroke="#5487ed"/>
+              <g class="flow" stroke="#1641d2" stroke-dasharray="11 128"><use href="#pathA"/><use href="#pathB"/></g>
+            </g>
+            <g stroke="#fff" stroke-width="2"><circle cx="106" cy="190" r="5" fill="#407af3"/><circle cx="205" cy="37.5" r="5" fill="#407af3"/><circle cx="282" cy="164" r="5" fill="#89a5d6"/></g>
+            <g transform="translate(288 54) scale(.5)">
+              <use href="#face" y="33" fill="#3454a7" opacity=".25" filter="url(#shade)"/>
+              <use href="#activeUnit" y="1"/><use href="#activeUnit" y="-19"/>
+              <g stroke="white" stroke-width="5" stroke-linecap="round"><path d="m-13-25 16-9 17 10-16 9zM-22-17l17 10 17-9"/></g>
+            </g>
+            <g transform="translate(146 101) scale(1.13)">
+              <use href="#face" y="37" fill="#3562c4" opacity=".32" filter="url(#shade)"/>
+              <use href="#unit" y="19"/><use href="#activeUnit" y="5"/><use href="#unit" y="-10"/>
+              <path d="m-51 14 17 10" stroke="#769de3" stroke-width="3" stroke-linecap="round"/>
+              <path d="m36 24 6-3.5m5-2.8 5-3" stroke="#f4fbff" stroke-width="2.5" stroke-linecap="round"/>
+              <image href="/mark.svg" x="-25" y="-25" width="50" height="50" transform="translate(0 -10) matrix(.86 .5 -.86 .5 0 0)"/>
+            </g>
+            <g transform="translate(266 175) scale(.41)">
+              <use href="#face" y="30" fill="#355396" opacity=".25" filter="url(#shade)"/>
+              <use href="#unit" y="-11"/>
+              <g stroke="#6991d6" stroke-width="5" transform="translate(0 -11) scale(1 .58) rotate(30)"><circle r="23"/><ellipse rx="11" ry="23"/><path d="M-22 0h44"/></g>
+            </g>
+          </svg>
+        </div>
+      </div>
+      <div class="controls">
+        <form id="connect-form" novalidate>
+          <div id="entry" hidden>
+            <div class="field-title"><label for="hostname">Личное имя DoT</label><button type="button" class="link" id="help">Где взять?</button></div>
+            <div class="field">
+              <svg aria-hidden="true"><use href="#i-key"/></svg>
+              <input id="hostname" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Имя из кабинета" aria-describedby="message" maxlength="160" required>
+              <button type="button" class="icon" id="reveal" aria-label="Показать имя" title="Показать имя"><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
+              <button id="paste" type="button" aria-label="Вставить из буфера обмена" title="Вставить из буфера обмена"><svg aria-hidden="true"><use href="#i-clip"/></svg><span>Вставить</span></button>
+            </div>
+          </div>
+          <div class="message" id="message" role="alert" hidden></div>
+          <div id="restore" hidden>
+            <strong>Настройки сети</strong>
+            <p>При отключении Connect вернёт прежние настройки DNS.</p>
+          </div>
+          <div class="actions">
+            <button type="submit" class="primary" id="connect" disabled><svg aria-hidden="true"><use href="#i-power"/></svg><span>Подключить</span></button>
+            <button type="button" class="primary" id="remove" hidden><svg aria-hidden="true"><use href="#i-power"/></svg><span>Отключить</span></button>
+            <button type="button" class="refresh" id="refresh" disabled title="Обновить статус" aria-label="Обновить статус"><svg aria-hidden="true"><use href="#i-retry"/></svg></button>
+          </div>
+        </form>
+      </div>
+      <footer>
+        <button type="button" id="domains" class="link" disabled><svg aria-hidden="true"><use href="#i-globe"/></svg><span class="full">Список доменов</span><span class="compact">Домены</span> <span id="count"></span></button>
+        <a class="link" href="https://privetdns.ru/cabinet" target="_blank" rel="noopener noreferrer">Личный кабинет <svg aria-hidden="true"><use href="#i-external"/></svg></a>
+      </footer>
     </section>
-
-    <section class="control-card" aria-labelledby="connect-title">
-      <div class="control-head"><div><span class="section-kicker">01 / ПОДКЛЮЧЕНИЕ</span><h2 id="connect-title">PrivetDNS для Arch</h2></div><span id="status" class="status loading" role="status">Проверяем…</span></div>
-      <form id="connect-form">
-        <label for="hostname">Личное имя DoT</label>
-        <div class="input-wrap"><input id="hostname" name="hostname" type="password" autocomplete="off" spellcheck="false" placeholder="…dot.privetdns.ru" required><button id="reveal" type="button" aria-label="Показать имя">Показать</button></div>
-        <div class="form-actions"><button id="connect" class="button primary" type="submit">Подключить <span aria-hidden="true">↗</span></button><button id="remove" class="button quiet" type="button">Отключить и восстановить DNS</button></div>
-      </form>
-      <div id="message" class="message" role="status" aria-live="polite" hidden></div>
-      <div class="control-foot"><span class="foot-icon">✓</span><p>Настройки сети меняются только после проверки сервиса. При ошибке программа запускает восстановление прежнего DNS.</p></div>
-    </section>
-
-    <div class="bottom"><a href="https://privetdns.ru/cabinet" target="_blank" rel="noopener noreferrer">Где взять имя DoT? <span aria-hidden="true">↗</span></a><span>PrivetDNS Connect · 0.1</span></div>
   </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon" id="close" type="button" aria-label="Закрыть"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div id="tutorial" hidden>
+      <ol><li>Откройте список устройств в кабинете PrivetDNS.</li><li>Создайте устройство Linux или выберите имеющееся.</li><li>Скопируйте имя DoT и вставьте в Connect.</li></ol>
+      <a class="primary" href="https://privetdns.ru/cabinet" target="_blank" rel="noopener noreferrer">Открыть кабинет <svg aria-hidden="true"><use href="#i-external"/></svg></a>
+    </div>
+    <div id="catalog" hidden><p>В этой сборке Smart DNS обслуживает эти домены и их поддомены. Остальные сайты используют DNS сети.</p><input type="search" id="search" autocomplete="off" aria-label="Поиск по доменам" placeholder="Найти домен"><ul id="results"></ul></div>
+    <div id="confirmation" hidden><p>Connect восстановит прежний DNS. Чтобы подключиться снова, понадобится личное имя DoT.</p><div class="actions"><button type="button" id="cancel">Отмена</button><button type="button" class="primary" id="confirm">Отключить</button></div></div>
+  </dialog>
 </body>
 </html>

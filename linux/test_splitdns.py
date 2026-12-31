@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch, MagicMock
 
 import splitdns
 
@@ -118,6 +119,28 @@ class Tests(unittest.TestCase):
         self.assertEqual(resolver.resolve(q), answer(q))
         worker.join(timeout=2)
         self.assertEqual(seen, [q])
+        self.assertEqual(self.udp.seen, [])
+
+    def test_large_reply_uses_tcp_and_preserves_query_limit(self):
+        q = query("example.com")
+        large = answer(q) + bytes(5000)
+        with patch.object(self.direct, "dot", return_value=large):
+            self.assertEqual(self.direct.resolve(q, tcp=True), large)
+            self.assertEqual(self.direct.resolve(q)[2] & 2, 2)
+        self.assertEqual(splitdns.check_reply(q, large, len(q)), large)
+        self.assertEqual(self.direct.resolve(q + bytes(4096), tcp=True)[3] & 15, 1)
+        self.assertEqual(self.udp.seen, [])
+
+    def test_dot_invalid_reply_and_servfail_retry_only_authenticated_servers(self):
+        self.direct.dot_ips = ("192.0.2.1", "192.0.2.2")
+        q = query("example.com")
+        for bad in (b"xx" + answer(q)[2:], splitdns.error_reply(q, 2)):
+            with self.subTest(reply=bad[:4]), patch.object(splitdns.socket, "create_connection") as dial, \
+                    patch.object(self.direct.context, "wrap_socket", return_value=MagicMock()), \
+                    patch.object(splitdns, "exact", side_effect=[
+                        struct.pack("!H", len(bad)), bad, struct.pack("!H", len(answer(q))), answer(q)]):
+                self.assertEqual(self.direct.resolve(q), answer(q))
+                self.assertEqual(dial.call_count, 2)
         self.assertEqual(self.udp.seen, [])
 
     def test_matched_failure_never_dhcp(self):

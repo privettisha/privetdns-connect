@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-//go:embed ui/index.html ui/app.css ui/app.js install.py splitdns.py smartdns-domains.txt
+//go:embed ui/index.html ui/app.css ui/app.js ui/mark.svg ui/InterVariable.woff2 ui/Inter-LICENSE.txt install.py splitdns.py smartdns-domains.txt
 var files embed.FS
 
 var dotHost = regexp.MustCompile(`^[a-z2-7]{32}\.dot\.privetdns\.ru$`)
@@ -52,7 +52,12 @@ func temporaryScripts() (string, error) {
 	return dir, nil
 }
 
-func (a *application) authorized(w http.ResponseWriter, r *http.Request) bool {
+func (a *application) authorized(w http.ResponseWriter, r *http.Request, method string) bool {
+	if r.Method != method {
+		w.Header().Set("Allow", method)
+		http.Error(w, "Метод не поддерживается", http.StatusMethodNotAllowed)
+		return false
+	}
 	if r.Header.Get("X-PrivetDNS-Session") != a.token || !strings.HasPrefix(r.Host, "127.0.0.1:") {
 		http.Error(w, "Доступ закрыт", http.StatusForbidden)
 		return false
@@ -72,19 +77,36 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
-func installedStatus() map[string]any {
-	state, err := os.ReadFile("/var/lib/privetdns-native/state.json")
+func installedStatus(path string) (map[string]any, error) {
+	state, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]any{"installed": false, "healthy": false}, nil
+	}
 	if err != nil {
-		return map[string]any{"installed": false, "healthy": false}
+		return nil, errors.New("Не удалось прочитать сохранённые настройки DNS")
 	}
 	var saved struct {
-		Restored bool `json:"restored"`
+		Restored *bool `json:"restored"`
 	}
-	if json.Unmarshal(state, &saved) != nil || saved.Restored {
-		return map[string]any{"installed": false, "healthy": false}
+	if json.Unmarshal(state, &saved) != nil || saved.Restored == nil {
+		return nil, errors.New("Копия настроек DNS повреждена. Обратитесь в поддержку.")
+	}
+	if *saved.Restored {
+		return map[string]any{"installed": false, "healthy": false}, nil
 	}
 	cmd := exec.Command("/usr/bin/systemctl", "is-active", "privetdns-splitdns.service")
-	return map[string]any{"installed": true, "healthy": cmd.Run() == nil}
+	return map[string]any{"installed": true, "healthy": cmd.Run() == nil}, nil
+}
+
+func operationMessage(output, host string) string {
+	if host != "" {
+		output = strings.ReplaceAll(output, host, "[скрыто]")
+	}
+	message := []rune(strings.TrimSpace(output))
+	if len(message) > 2000 {
+		message = message[len(message)-2000:]
+	}
+	return string(message)
 }
 
 func (a *application) operation(action, host string) (string, error) {
@@ -101,10 +123,7 @@ func (a *application) operation(action, host string) (string, error) {
 	cmd.Stdout = &output
 	cmd.Stderr = &output
 	err := cmd.Run()
-	message := strings.TrimSpace(strings.ReplaceAll(output.String(), host, "[скрыто]"))
-	if len(message) > 2000 {
-		message = message[len(message)-2000:]
-	}
+	message := operationMessage(output.String(), host)
 	if err != nil {
 		if message == "" {
 			message = err.Error()
@@ -120,6 +139,9 @@ func (a *application) handler() http.Handler {
 		{"/", "ui/index.html", "text/html; charset=utf-8"},
 		{"/app.css", "ui/app.css", "text/css; charset=utf-8"},
 		{"/app.js", "ui/app.js", "application/javascript; charset=utf-8"},
+		{"/mark.svg", "ui/mark.svg", "image/svg+xml"},
+		{"/InterVariable.woff2", "ui/InterVariable.woff2", "font/woff2"},
+		{"/Inter-LICENSE.txt", "ui/Inter-LICENSE.txt", "text/plain; charset=utf-8"},
 	} {
 		asset := asset
 		mux.HandleFunc(asset.path, func(w http.ResponseWriter, r *http.Request) {
@@ -134,19 +156,26 @@ func (a *application) handler() http.Handler {
 			}
 			w.Header().Set("Content-Type", asset.kind)
 			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			_, _ = w.Write(data)
 		})
 	}
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
-		if !a.authorized(w, r) || r.Method != http.MethodGet {
+		if !a.authorized(w, r, http.MethodGet) {
 			return
 		}
-		writeJSON(w, 200, installedStatus())
+		state, err := installedStatus("/var/lib/privetdns-native/state.json")
+		if err != nil {
+			writeJSON(w, 503, map[string]string{"error": err.Error()})
+			return
+		}
+		catalog, _ := files.ReadFile("smartdns-domains.txt")
+		state["domains"] = strings.Fields(string(catalog))
+		writeJSON(w, 200, state)
 	})
 	mux.HandleFunc("/api/install", func(w http.ResponseWriter, r *http.Request) {
-		if !a.authorized(w, r) || r.Method != http.MethodPost {
+		if !a.authorized(w, r, http.MethodPost) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 512)
@@ -165,7 +194,7 @@ func (a *application) handler() http.Handler {
 		writeJSON(w, 200, map[string]string{"message": message})
 	})
 	mux.HandleFunc("/api/remove", func(w http.ResponseWriter, r *http.Request) {
-		if !a.authorized(w, r) || r.Method != http.MethodPost {
+		if !a.authorized(w, r, http.MethodPost) {
 			return
 		}
 		message, err := a.operation("remove", "")

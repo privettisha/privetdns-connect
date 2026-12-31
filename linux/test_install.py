@@ -53,4 +53,24 @@ class NativeTests(unittest.TestCase):
         self.assertIn('RestrictAddressFamilies=AF_INET AF_UNIX', unit)
         self.assertIn('/var/lib/privetdns-native/splitdns.json', unit)
 
+    def test_disconnected_tun_device_is_not_reported_as_active_vpn(self):
+        active = 'enp3s0:802-3-ethernet\nlo:loopback\n'
+        with patch.object(app, 'run', return_value=active) as command:
+            self.assertEqual(app.active_vpn_connections(), [])
+        command.assert_called_once_with(
+            'nmcli', '-t', '--escape', 'no', '-f', 'DEVICE,TYPE',
+            'connection', 'show', '--active')
+
+    def test_active_tun_connection_is_reported(self):
+        active = 'enp3s0:802-3-ethernet\nMeta:tun\nwg0:wireguard\n'
+        with patch.object(app, 'run', return_value=active):
+            self.assertEqual(app.active_vpn_connections(), ['Meta', 'wg0'])
+
+    def test_system_check_has_no_service_specific_or_fixed_egress_gate(self):
+        source = Path(app.__file__).read_text()
+        check_source = source[source.index('def check_system'):source.index('def active_vpn_connections')]
+        self.assertNotIn('gemini.google.com', check_source)
+        self.assertNotIn('SMART_IPS', check_source)
+        self.assertNotIn('Gemini', check_source)
+
 if __name__=='__main__':unittest.main()

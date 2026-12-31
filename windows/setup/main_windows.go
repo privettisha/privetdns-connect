@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -32,7 +31,7 @@ var domainsPayload []byte
 const (
 	taskName            = "PrivetDNS-Windows-Bridge"
 	installDirName      = "PrivetDNS-Windows-Bridge"
-	setupVersion        = "3.1.4"
+	setupVersion        = "3.1.7"
 	stateName           = "state.json"
 	configName          = "config.json"
 	runtimeName         = "privetdns-bridge.exe"
@@ -207,9 +206,13 @@ func adapters() ([]adapterInfo, error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		buffer := make([]byte, size)
 		first := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buffer[0]))
-		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, windows.GAA_FLAG_INCLUDE_GATEWAYS, 0, first, &size)
+		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC,
+			windows.GAA_FLAG_INCLUDE_GATEWAYS|windows.GAA_FLAG_INCLUDE_ALL_INTERFACES, 0, first, &size)
 		if errors.Is(err, windows.ERROR_BUFFER_OVERFLOW) {
 			continue
+		}
+		if errors.Is(err, windows.ERROR_NO_DATA) {
+			return nil, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("не удалось получить сетевые адаптеры: %w", err)
@@ -269,6 +272,8 @@ func bestPhysicalAdapter() (adapterInfo, error) {
 	return adapterInfo{}, errors.New("не удалось сопоставить основной маршрут с сетевым адаптером")
 }
 
+var errAdapterMissing = errors.New("сетевое подключение, на которое был установлен PrivetDNS, не найдено")
+
 func adapterByGUID(guid string) (adapterInfo, error) {
 	items, err := adapters()
 	if err != nil {
@@ -279,7 +284,76 @@ func adapterByGUID(guid string) (adapterInfo, error) {
 			return item, nil
 		}
 	}
-	return adapterInfo{}, errors.New("сетевое подключение, на которое был установлен PrivetDNS, не найдено")
+	return adapterInfo{}, errAdapterMissing
+}
+
+func restoreMissingAdapterDNS(saved adapterState) error {
+	// An enumeration error is not evidence that an adapter was removed.
+	if _, err := adapterByGUID(saved.GUID); !errors.Is(err, errAdapterMissing) {
+		if err != nil {
+			return err
+		}
+		return errors.New("сетевой адаптер снова появился; повторите удаление")
+	}
+	items, err := adapters()
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK {
+			continue
+		}
+		for _, ipv6 := range []bool{false, true} {
+			raw, err := staticNameServers(item.GUID, ipv6)
+			if err != nil {
+				return err
+			}
+			servers := append(append([]string{}, item.DNSv4...), item.DNSv6...)
+			servers = append(servers, splitServers(raw)...)
+			for _, server := range servers {
+				if server == "127.0.0.1" || server == "::1" {
+					return errors.New("другое сетевое подключение использует локальный DNS; служба и настройки восстановления сохранены")
+				}
+			}
+		}
+	}
+	for _, ipv6 := range []bool{false, true} {
+		if ipv6 && !saved.IPv6Enabled {
+			continue
+		}
+		service, family, original := "Tcpip", 4, saved.IPv4
+		if ipv6 {
+			service, family, original = "Tcpip6", 6, saved.IPv6
+		}
+		path := `SYSTEM\CurrentControlSet\Services\` + service + `\Parameters\Interfaces\` + guidWithBraces(saved.GUID)
+		key, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE|registry.SET_VALUE|registry.WOW64_64KEY)
+		if errors.Is(err, registry.ErrNotExist) {
+			continue // Truly removed: do not recreate the old adapter's key.
+		}
+		if err != nil {
+			return err
+		}
+		raw, _, readErr := key.GetStringValue("NameServer")
+		if readErr != nil && !errors.Is(readErr, registry.ErrNotExist) {
+			key.Close()
+			return readErr
+		}
+		value, change, err := missingAdapterDNSValue(raw, original, family)
+		if err == nil && change {
+			err = key.SetStringValue("NameServer", value)
+			if err == nil {
+				actual, _, checkErr := key.GetStringValue("NameServer")
+				if checkErr != nil || actual != value {
+					err = errors.New("не удалось проверить восстановление DNS отсутствующего адаптера")
+				}
+			}
+		}
+		key.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func staticNameServers(guid string, ipv6 bool) (string, error) {
@@ -861,7 +935,7 @@ func install(rawURL string) (string, error) {
 		return "", fmt.Errorf("не удалось проверить системную службу: %w", err)
 	}
 	if _, err := os.Lstat(dir); err == nil || !errors.Is(err, os.ErrNotExist) || taskExists() || serviceFound {
-		return "", errors.New("PrivetDNS уже установлен или осталась старая установка; нажмите «Удалить», затем повторите")
+		return "", errors.New("PrivetDNS уже установлен или осталась старая установка; нажмите «Отключить», затем повторите")
 	}
 	if _, err := migrateLegacyInstallations(filepath.Dir(dir)); err != nil {
 		return "", fmt.Errorf("не удалось перенести старую версию PrivetDNS: %w", err)
@@ -1051,6 +1125,23 @@ func uninstall() (string, error) {
 		return "PrivetDNS удалён. DNS Wi-Fi и Ethernet не изменялся.", nil
 	}
 	info, err := adapterByGUID(state.Adapter.GUID)
+	if errors.Is(err, errAdapterMissing) {
+		if err := restoreMissingAdapterDNS(state.Adapter); err != nil {
+			return "", err
+		}
+		if currentService {
+			if err := stopDeleteService(); err != nil {
+				return "", err
+			}
+		} else if err := deleteTaskNamed(taskName); err != nil {
+			return "", err
+		}
+		flushDNS()
+		if err := archiveLegacyDirectory(dir); err != nil {
+			return "", err
+		}
+		return "Прежний сетевой адаптер отсутствует. Старая установка убрана; теперь можно установить PrivetDNS на текущее подключение.", nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1062,8 +1153,8 @@ func uninstall() (string, error) {
 	}
 	// GetAdaptersAddresses is the authoritative live view. Registry-backed mode
 	// detection can lag behind netsh on some Windows 11 network drivers.
-	ours4 := isOnlyDNS(info.DNSv4, "127.0.0.1")
-	ours6 := isOnlyDNS(info.DNSv6, "::1")
+	ours4 := isOnlyDNS(info.DNSv4, "127.0.0.1") || isOurLoopback(current.IPv4, "127.0.0.1")
+	ours6 := isOnlyDNS(info.DNSv6, "::1") || isOurLoopback(current.IPv6, "::1")
 	if !ours4 && !sameFamily(current.IPv4, state.Adapter.IPv4) {
 		return "", errors.New("IPv4 DNS изменён после установки; чтобы не потерять новые настройки, удаление остановлено")
 	}
@@ -1100,213 +1191,6 @@ func uninstall() (string, error) {
 	return "PrivetDNS удалён. Прежние настройки DNS восстановлены.", nil
 }
 
-// Minimal native Win32 UI keeps the public installer independent of PowerShell,
-// Python, .NET, WebView and third-party GUI runtimes.
-type point struct{ X, Y int32 }
-type message struct {
-	Hwnd           windows.Handle
-	Msg            uint32
-	WParam, LParam uintptr
-	Time           uint32
-	Pt             point
-}
-type wndClassEx struct {
-	Size                     uint32
-	Style                    uint32
-	WndProc                  uintptr
-	ClsExtra, WndExtra       int32
-	Instance                 windows.Handle
-	Icon, Cursor, Background windows.Handle
-	MenuName, ClassName      *uint16
-	IconSmall                windows.Handle
-}
-
-var (
-	user32                  = windows.NewLazySystemDLL("user32.dll")
-	gdi32                   = windows.NewLazySystemDLL("gdi32.dll")
-	kernel32                = windows.NewLazySystemDLL("kernel32.dll")
-	procRegisterClassEx     = user32.NewProc("RegisterClassExW")
-	procCreateWindowEx      = user32.NewProc("CreateWindowExW")
-	procDefWindowProc       = user32.NewProc("DefWindowProcW")
-	procShowWindow          = user32.NewProc("ShowWindow")
-	procUpdateWindow        = user32.NewProc("UpdateWindow")
-	procGetMessage          = user32.NewProc("GetMessageW")
-	procTranslateMessage    = user32.NewProc("TranslateMessage")
-	procDispatchMessage     = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
-	procSendMessage         = user32.NewProc("SendMessageW")
-	procPostMessage         = user32.NewProc("PostMessageW")
-	procSetWindowText       = user32.NewProc("SetWindowTextW")
-	procGetWindowText       = user32.NewProc("GetWindowTextW")
-	procGetWindowTextLength = user32.NewProc("GetWindowTextLengthW")
-	procEnableWindow        = user32.NewProc("EnableWindow")
-	procMessageBox          = user32.NewProc("MessageBoxW")
-	procDestroyWindow       = user32.NewProc("DestroyWindow")
-	procGetSystemMetrics    = user32.NewProc("GetSystemMetrics")
-	procLoadCursor          = user32.NewProc("LoadCursorW")
-	procGetStockObject      = gdi32.NewProc("GetStockObject")
-	procGetModuleHandle     = kernel32.NewProc("GetModuleHandleW")
-)
-
-const (
-	wsOverlappedWindow = 0x00CF0000
-	wsChild            = 0x40000000
-	wsVisible          = 0x10000000
-	wsBorder           = 0x00800000
-	wsTabStop          = 0x00010000
-	esAutoHScroll      = 0x0080
-	esPassword         = 0x0020
-	bsPushButton       = 0x00000000
-	bsAutoCheckbox     = 0x00000003
-	wmCreate           = 0x0001
-	wmDestroy          = 0x0002
-	wmClose            = 0x0010
-	wmCommand          = 0x0111
-	wmSetFont          = 0x0030
-	emSetPasswordChar  = 0x00CC
-	bmGetCheck         = 0x00F0
-	wmAppDone          = 0x8001
-	wmAppAutoRemove    = 0x8002
-	swShow             = 5
-	mbOK               = 0
-	mbIconError        = 0x10
-	mbIconInformation  = 0x40
-	idEdit             = 1001
-	idShow             = 1002
-	idInstall          = 1003
-	idRemove           = 1004
-)
-
-var (
-	mainWindow, editControl, showControl, installButton, removeButton, statusControl windows.Handle
-	uiBusy                                                                           bool
-	resultMu                                                                         sync.Mutex
-	resultText                                                                       string
-	resultErr                                                                        error
-	autoRemove                                                                       bool
-)
-
-func utf16(value string) *uint16 { return windows.StringToUTF16Ptr(value) }
-
-func createControl(class, text string, style uint32, x, y, width, height int32, parent windows.Handle, id int) windows.Handle {
-	handle, _, _ := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(utf16(class))), uintptr(unsafe.Pointer(utf16(text))), uintptr(style),
-		uintptr(x), uintptr(y), uintptr(width), uintptr(height), uintptr(parent), uintptr(id), 0, 0)
-	font, _, _ := procGetStockObject.Call(17)
-	procSendMessage.Call(handle, wmSetFont, font, 1)
-	return windows.Handle(handle)
-}
-
-func setText(handle windows.Handle, value string) {
-	procSetWindowText.Call(uintptr(handle), uintptr(unsafe.Pointer(utf16(value))))
-}
-
-func getText(handle windows.Handle) string {
-	length, _, _ := procGetWindowTextLength.Call(uintptr(handle))
-	buffer := make([]uint16, length+1)
-	procGetWindowText.Call(uintptr(handle), uintptr(unsafe.Pointer(&buffer[0])), length+1)
-	return windows.UTF16ToString(buffer)
-}
-
-func enableControls(enabled bool) {
-	value := uintptr(0)
-	if enabled {
-		value = 1
-	}
-	procEnableWindow.Call(uintptr(editControl), value)
-	procEnableWindow.Call(uintptr(installButton), value)
-	procEnableWindow.Call(uintptr(removeButton), value)
-}
-
-func beginOperation(remove bool) {
-	if uiBusy {
-		return
-	}
-	uiBusy = true
-	enableControls(false)
-	setText(statusControl, "Установка DNS…")
-	raw := ""
-	if !remove {
-		raw = getText(editControl)
-		setText(editControl, "")
-	}
-	go func() {
-		var text string
-		var err error
-		if remove {
-			text, err = uninstall()
-		} else {
-			text, err = install(raw)
-		}
-		raw = ""
-		resultMu.Lock()
-		resultText, resultErr = text, err
-		resultMu.Unlock()
-		procPostMessage.Call(uintptr(mainWindow), wmAppDone, 0, 0)
-	}()
-}
-
-func windowProc(hwnd windows.Handle, msg uint32, wParam, lParam uintptr) uintptr {
-	switch msg {
-	case wmCreate:
-		createControl("STATIC", "PrivetDNS для Windows · версия "+setupVersion, wsChild|wsVisible, 24, 18, 490, 28, hwnd, 0)
-		createControl("STATIC", "Вставьте персональную DoH-ссылку из карточки устройства.", wsChild|wsVisible, 24, 52, 490, 52, hwnd, 0)
-		editControl = createControl("EDIT", "", wsChild|wsVisible|wsBorder|wsTabStop|esAutoHScroll|esPassword, 24, 112, 490, 28, hwnd, idEdit)
-		showControl = createControl("BUTTON", "Показать ссылку", wsChild|wsVisible|wsTabStop|bsAutoCheckbox, 24, 146, 180, 24, hwnd, idShow)
-		installButton = createControl("BUTTON", "Установить", wsChild|wsVisible|wsTabStop|bsPushButton, 24, 184, 150, 38, hwnd, idInstall)
-		removeButton = createControl("BUTTON", "Удалить PrivetDNS", wsChild|wsVisible|wsTabStop|bsPushButton, 188, 184, 210, 38, hwnd, idRemove)
-		statusControl = createControl("STATIC", "Готово к установке.", wsChild|wsVisible, 24, 236, 490, 44, hwnd, 0)
-		if autoRemove {
-			procPostMessage.Call(uintptr(hwnd), wmAppAutoRemove, 0, 0)
-		}
-		return 0
-	case wmCommand:
-		switch int(wParam & 0xffff) {
-		case idShow:
-			checked, _, _ := procSendMessage.Call(uintptr(showControl), bmGetCheck, 0, 0)
-			character := uintptr('*')
-			if checked != 0 {
-				character = 0
-			}
-			procSendMessage.Call(uintptr(editControl), emSetPasswordChar, character, 0)
-			setText(editControl, getText(editControl))
-		case idInstall:
-			beginOperation(false)
-		case idRemove:
-			beginOperation(true)
-		}
-		return 0
-	case wmAppAutoRemove:
-		beginOperation(true)
-		return 0
-	case wmAppDone:
-		resultMu.Lock()
-		text, err := resultText, resultErr
-		resultMu.Unlock()
-		uiBusy = false
-		enableControls(true)
-		if err != nil {
-			setText(statusControl, "Установка не завершена.")
-			procMessageBox.Call(uintptr(hwnd), uintptr(unsafe.Pointer(utf16(err.Error()))), uintptr(unsafe.Pointer(utf16("PrivetDNS — ошибка"))), mbOK|mbIconError)
-		} else {
-			setText(statusControl, text)
-			procMessageBox.Call(uintptr(hwnd), uintptr(unsafe.Pointer(utf16(text))), uintptr(unsafe.Pointer(utf16("PrivetDNS"))), mbOK|mbIconInformation)
-		}
-		return 0
-	case wmClose:
-		if uiBusy {
-			procMessageBox.Call(uintptr(hwnd), uintptr(unsafe.Pointer(utf16("Дождитесь завершения операции."))), uintptr(unsafe.Pointer(utf16("PrivetDNS"))), mbOK|mbIconInformation)
-			return 0
-		}
-		procDestroyWindow.Call(uintptr(hwnd))
-		return 0
-	case wmDestroy:
-		procPostQuitMessage.Call(0)
-		return 0
-	}
-	value, _, _ := procDefWindowProc.Call(uintptr(hwnd), uintptr(msg), wParam, lParam)
-	return value
-}
-
 func quoteCommandLine(args []string) string {
 	parts := make([]string, 0, len(args))
 	for _, arg := range args {
@@ -1333,44 +1217,6 @@ func elevateIfNeeded() (bool, error) {
 		return false, err
 	}
 	return true, nil
-}
-
-func runUI() error {
-	instance, _, _ := procGetModuleHandle.Call(0)
-	className := utf16("PrivetDNSSetupWindow")
-	cursor, _, _ := procLoadCursor.Call(0, 32512)
-	callback := syscall.NewCallback(windowProc)
-	class := wndClassEx{Size: uint32(unsafe.Sizeof(wndClassEx{})), WndProc: callback, Instance: windows.Handle(instance), Cursor: windows.Handle(cursor), Background: windows.Handle(6), ClassName: className}
-	registered, _, registerErr := procRegisterClassEx.Call(uintptr(unsafe.Pointer(&class)))
-	if registered == 0 {
-		return registerErr
-	}
-	width, height := int32(560), int32(340)
-	screenW, _, _ := procGetSystemMetrics.Call(0)
-	screenH, _, _ := procGetSystemMetrics.Call(1)
-	x, y := (int32(screenW)-width)/2, (int32(screenH)-height)/2
-	hwnd, _, createErr := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(utf16("PrivetDNS — установка"))), wsOverlappedWindow,
-		uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
-	if hwnd == 0 {
-		return createErr
-	}
-	mainWindow = windows.Handle(hwnd)
-	procShowWindow.Call(hwnd, swShow)
-	procUpdateWindow.Call(hwnd)
-	var msg message
-	for {
-		result, _, err := procGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
-		if int32(result) == -1 {
-			return err
-		}
-		if result == 0 {
-			break
-		}
-		procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
-		procDispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
-	}
-	runtime.KeepAlive(callback)
-	return nil
 }
 
 func main() {

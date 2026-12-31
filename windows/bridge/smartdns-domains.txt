@@ -182,6 +182,7 @@ gql.twitch.tv
 grok.com
 grok.x.com
 gssv-play-prod.xboxlive.com
+play.xbox.com
 gste.groq.io
 guidedhacking.com
 guilded.gg
@@ -192,6 +193,7 @@ images.contentstack.io
 images.workoscdn.com
 img.modivo.cloud
 lh3.googleusercontent.com
+contribution.usercontent.google.com
 inceptionlabs.ai
 indeed.com
 intel.com
@@ -251,6 +253,8 @@ notebook-pa.googleapis.com
 notebook.google
 notebook.google.com
 notebooklm-pa.googleapis.com
+notebook.googleapis.com
+labstailwind.pa.googleapis.com
 notebooklm.google
 notebooklm.google.com
 notion.com
@@ -545,3 +549,4 @@ alkalimakersuiteapplets.pa.clients6.google.com
 cloudconsole-pa.clients6.google.com
 google.com
 www.google.com
+www.gstatic.com

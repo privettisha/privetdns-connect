@@ -149,6 +149,7 @@ euro.com.pl
 evike.com
 eyyo.xyz
 f00.esfr.pl
+fallguys.com
 files-s2pb.pbsync.com
 files.manuscdn.com
 fitbit-pa.googleapis.com
@@ -158,6 +159,7 @@ flow.google
 flow.google.com
 flowmusic.app
 fmhy.net
+content.googleapis.com
 formula1.com
 framer.com
 freakhosting.com
@@ -169,6 +171,7 @@ gamestop.com
 geller-pa.googleapis.com
 gemini.google
 gemini.google.com
+gemini.gstatic.com
 geminiweb-pa.clients.google.com
 geminiweb-pa.clients6.google.com
 generativeai.google
@@ -179,6 +182,7 @@ gql.twitch.tv
 grok.com
 grok.x.com
 gssv-play-prod.xboxlive.com
+play.xbox.com
 gste.groq.io
 guidedhacking.com
 guilded.gg
@@ -188,6 +192,8 @@ ikea.com
 images.contentstack.io
 images.workoscdn.com
 img.modivo.cloud
+lh3.googleusercontent.com
+contribution.usercontent.google.com
 inceptionlabs.ai
 indeed.com
 intel.com
@@ -225,6 +231,7 @@ manybooks.net
 marketplace.cursorapi.com
 mediaexpert.pl
 mediamarkt.pl
+mediatonic.com
 meta.ai
 microcenter.com
 microchip.com
@@ -246,6 +253,8 @@ notebook-pa.googleapis.com
 notebook.google
 notebook.google.com
 notebooklm-pa.googleapis.com
+notebook.googleapis.com
+labstailwind.pa.googleapis.com
 notebooklm.google
 notebooklm.google.com
 notion.com
@@ -302,6 +311,12 @@ singlekey-id.com
 sketchup.com
 slack.com
 slackb.com
+accounts.spotify.com
+apresolve.spotify.com
+dealer.spotify.com
+login5.spotify.com
+open.spotify.com
+spclient.wg.spotify.com
 spotify.com
 spotify.dev
 squareup.com
@@ -428,6 +443,7 @@ dashboard.heroku.com
 dashboard.railway.app
 dashboard.render.com
 discord.com
+discord.gg
 discordapp.com
 disneyplus.com
 dropbox.com
@@ -459,6 +475,12 @@ mistral.ai
 monday.com
 netflix.com
 netlify.com
+nflxext.com
+nflximg.com
+nflximg.net
+nflxsearch.net
+nflxso.net
+nflxvideo.net
 nintendo.com
 openaiapi-site.azureedge.net
 paddle.com
@@ -477,6 +499,7 @@ roblox.com
 runwayml.com
 signal.org
 soundcloud.com
+sndcdn.com
 stackblitz.com
 stability.ai
 stripe.com
@@ -490,6 +513,7 @@ trello.com
 twitch.tv
 ubisoft.com
 udio.com
+generators.ai.unity.com
 vercel.app
 vercel.com
 vimeo.com
@@ -504,4 +528,25 @@ api.nintendo.com
 api.roblox.com
 api.riotgames.com
 api.ubisoft.com
+ubi.com
+clientservices.googleapis.com
+privacy.xboxlive.com
 api.xbox.com
+brawlstars.com
+brawlstarsgame.com
+supercell.com
+supercell.net
+supercellgames.com
+supercellid.com
+accounts.activision.com
+profile.callofduty.com
+my.callofduty.com
+www.activision.com
+www.callofduty.com
+cod-assets.cdn.callofduty.com
+gemini.app.google
+alkalimakersuiteapplets.pa.clients6.google.com
+cloudconsole-pa.clients6.google.com
+google.com
+www.google.com
+www.gstatic.com

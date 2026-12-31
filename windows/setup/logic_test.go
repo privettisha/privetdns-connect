@@ -142,3 +142,31 @@ func TestParseNRPTDomainsAndStableRuleNames(t *testing.T) {
 		t.Fatal("unsafe registry rule name accepted")
 	}
 }
+
+func TestMissingAdapterDNSRecovery(t *testing.T) {
+	tests := []struct {
+		name, raw    string
+		saved        dnsFamilyState
+		family       int
+		want         string
+		change, fail bool
+	}{
+		{"removed DHCP adapter", "127.0.0.1", dnsFamilyState{Mode: "automatic"}, 4, "", true, false},
+		{"removed static adapter", "127.0.0.1", dnsFamilyState{Mode: "static", Servers: []string{"192.168.1.1", "1.1.1.1"}}, 4, "192.168.1.1,1.1.1.1", true, false},
+		{"IPv6", "::1", dnsFamilyState{Mode: "static", Servers: []string{"2606:4700:4700::1111"}}, 6, "2606:4700:4700::1111", true, false},
+		{"already restored", "1.1.1.1", dnsFamilyState{Mode: "automatic"}, 4, "1.1.1.1", false, false},
+		{"no retained setting", "", dnsFamilyState{Mode: "automatic"}, 4, "", false, false},
+		{"mixed custom loopback", "127.0.0.1,8.8.8.8", dnsFamilyState{Mode: "automatic"}, 4, "", false, true},
+		{"different local resolver", "127.0.0.2", dnsFamilyState{Mode: "automatic"}, 4, "", false, true},
+		{"invalid saved static", "127.0.0.1", dnsFamilyState{Mode: "static"}, 4, "", false, true},
+		{"never restore own loopback", "127.0.0.1", dnsFamilyState{Mode: "static", Servers: []string{"127.0.0.1"}}, 4, "", false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, change, err := missingAdapterDNSValue(tt.raw, tt.saved, tt.family)
+			if (err != nil) != tt.fail || got != tt.want || change != tt.change {
+				t.Fatalf("got %q, %v, %v", got, change, err)
+			}
+		})
+	}
+}

@@ -231,7 +231,7 @@ def check_remote(host):
         raise RuntimeError('Обе защищённые DNS-точки недоступны')
 
 
-def check_system(host):
+def check_system():
     lines=run('resolvectl','dns').splitlines()
     if not lines or lines[0].strip()!='Global: 127.0.0.1:5300':
         raise RuntimeError('Не применился локальный split-DNS')
@@ -240,14 +240,25 @@ def check_system(host):
     if run('resolvectl','dnsovertls').splitlines()[0].strip() not in ('Global: no','Global: no/unsupported'):
         raise RuntimeError('Локальный DNS ошибочно помечен как удалённый TLS')
     run('resolvectl','flush-caches')
-    for domain in ('example.org','gemini.google.com'):
-        q=query(domain)
-        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
-            sock.settimeout(8);sock.connect(('127.0.0.53',53));sock.send(q);a=sock.recv(65535)
-        verify_answer(q,a)
-        if domain=='gemini.google.com' and not any(socket.inet_aton(address) in a[12:] for address in SMART_IPS):
-            raise RuntimeError('Gemini не получил Smart DNS ответ')
+    # Confirm that the system resolver is usable.  Do not compare an answer
+    # with ingress endpoints: a valid personal route can use another egress.
+    q=query('example.org')
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+        sock.settimeout(8);sock.connect(('127.0.0.53',53));sock.send(q);a=sock.recv(65535)
+    verify_answer(q,a)
     run('getent','ahostsv4','example.org')
+
+
+def active_vpn_connections():
+    result = []
+    output = run('nmcli','-t','--escape','no','-f','DEVICE,TYPE','connection','show','--active')
+    for row in output.splitlines():
+        if ':' not in row:
+            continue
+        device, kind = row.split(':', 1)
+        if kind in ('tun','wireguard','vpn','ip-tunnel'):
+            result.append(device)
+    return result
 
 
 def install(host_stdin=False):
@@ -265,9 +276,8 @@ def install(host_stdin=False):
     uuid=run('nmcli','-g','GENERAL.CON-UUID','device','show',interface)
     if not re.fullmatch(r'[a-fA-F0-9-]{36}',uuid):raise RuntimeError('Подключение не управляется NetworkManager')
     if run('systemctl','is-active','systemd-resolved')!='active':raise RuntimeError('Нужен работающий systemd-resolved')
-    for row in run('nmcli','-t','-f','DEVICE,TYPE','device','status').splitlines():
-        dev,kind=row.split(':',1)
-        if dev!=interface and kind in ('tun','wireguard','vpn'):raise RuntimeError('Сначала отключите VPN')
+    if any(device != interface for device in active_vpn_connections()):
+        raise RuntimeError('Сначала отключите активный VPN')
     for path in (NM,RD):
         if path.exists() or path.is_symlink():raise RuntimeError('Уже существует конфиг PrivetDNS')
         if path.parent.exists() and any(path.parent.glob('*.conf')):raise RuntimeError('Есть сторонние DNS drop-in; требуется ручная настройка')
@@ -327,7 +337,7 @@ def install(host_stdin=False):
         RES.unlink();RES.symlink_to(STUB)
         run('systemctl','enable','systemd-resolved')
         run('systemctl','restart','systemd-resolved')
-        check_system(host)
+        check_system()
         run('systemctl','stop',TIMER+'.timer')
         print('PrivetDNS split-DNS установлен. Обычные сайты используют DNS сети; выбранные домены — защищённый Smart DNS.')
         print('Для удаления: sudo bash remove.sh')

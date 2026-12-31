@@ -217,6 +217,38 @@ func isOnlyDNS(servers []string, address string) bool {
 	return len(servers) == 1 && servers[0] == address
 }
 
+// A removed adapter can retain NameServer in the registry. Restore only our
+// exact loopback value and preserve later custom DNS settings. Never transplant
+// the saved DNS onto a different adapter, even if its display name is the same.
+func missingAdapterDNSValue(raw string, saved dnsFamilyState, family int) (string, bool, error) {
+	values := splitServers(raw)
+	owned := "127.0.0.1"
+	if family == 6 {
+		owned = "::1"
+	}
+	if len(values) == 0 {
+		return raw, false, nil
+	}
+	for _, value := range values {
+		ip := net.ParseIP(value)
+		if ip == nil || !ip.IsLoopback() {
+			continue
+		}
+		if len(values) != 1 || !ip.Equal(net.ParseIP(owned)) {
+			return "", false, errors.New("DNS отсутствующего адаптера содержит изменённые локальные адреса; настройки сохранены")
+		}
+		restored, err := legacyFamily(saved.Mode, saved.Servers, family, true)
+		if err != nil {
+			return "", false, err
+		}
+		if restored.Mode == "automatic" {
+			return "", true, nil
+		}
+		return strings.Join(restored.Servers, ","), true, nil
+	}
+	return raw, false, nil
+}
+
 func loopbackDNSApplied(ipv4, ipv6 []string, requireIPv6 bool) bool {
 	return isOnlyDNS(ipv4, "127.0.0.1") && (!requireIPv6 || isOnlyDNS(ipv6, "::1"))
 }
